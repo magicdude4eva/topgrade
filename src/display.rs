@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use clap::ValueEnum;
-use console::{Color, Style, measure_text_width, style, truncate_str};
+use console::{Color, Style, measure_text_width, truncate_str};
 use rust_i18n::t;
 use serde::Deserialize;
 
@@ -39,7 +39,7 @@ pub enum SummaryStyle {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, ValueEnum)]
 #[serde(rename_all = "snake_case")]
-pub enum AccentColor {
+pub enum TextColor {
     Black,
     Red,
     Green,
@@ -50,17 +50,17 @@ pub enum AccentColor {
     White,
 }
 
-impl From<AccentColor> for Color {
-    fn from(color: AccentColor) -> Self {
+impl From<TextColor> for Color {
+    fn from(color: TextColor) -> Self {
         match color {
-            AccentColor::Black => Color::Black,
-            AccentColor::Red => Color::Red,
-            AccentColor::Green => Color::Green,
-            AccentColor::Yellow => Color::Yellow,
-            AccentColor::Blue => Color::Blue,
-            AccentColor::Magenta => Color::Magenta,
-            AccentColor::Cyan => Color::Cyan,
-            AccentColor::White => Color::White,
+            TextColor::Black => Color::Black,
+            TextColor::Red => Color::Red,
+            TextColor::Green => Color::Green,
+            TextColor::Yellow => Color::Yellow,
+            TextColor::Blue => Color::Blue,
+            TextColor::Magenta => Color::Magenta,
+            TextColor::Cyan => Color::Cyan,
+            TextColor::White => Color::White,
         }
     }
 }
@@ -98,7 +98,11 @@ impl HeaderWidth {
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DisplayOptions {
     pub header_style: HeaderStyle,
-    pub accent_color: Option<AccentColor>,
+    pub accent_color: Option<TextColor>,
+    pub success_color: Option<TextColor>,
+    pub warning_color: Option<TextColor>,
+    pub error_color: Option<TextColor>,
+    pub info_color: Option<TextColor>,
     pub width: HeaderWidth,
     pub step_counter: bool,
     pub step_duration: bool,
@@ -112,6 +116,56 @@ impl DisplayOptions {
             Some(color) => style.fg(color.into()),
             None => style,
         }
+    }
+
+    pub fn success_style(&self) -> Style {
+        message_style(self.success_color, Color::Green)
+    }
+
+    pub fn warning_style(&self) -> Style {
+        message_style(self.warning_color, Color::Yellow)
+    }
+
+    pub fn error_style(&self) -> Style {
+        message_style(self.error_color, Color::Red)
+    }
+
+    pub fn info_style(&self) -> Style {
+        message_style(self.info_color, Color::Blue)
+    }
+
+    /// The style of messages that name an action, such as `Pulling`.
+    pub fn action_style(&self) -> Style {
+        message_style(self.accent_color, Color::Cyan)
+    }
+
+    fn result_style(&self, result: &StepResult) -> Style {
+        match result {
+            StepResult::Success => self.success_style(),
+            StepResult::Failure => self.error_style(),
+            StepResult::Ignored | StepResult::SkippedMissingSudo => self.warning_style(),
+            StepResult::Skipped(_) => self.info_style(),
+        }
+    }
+
+    fn result_icon(&self, result: &StepResult) -> String {
+        let icon = match result {
+            StepResult::Success => "✓",
+            StepResult::Failure => "✗",
+            StepResult::Ignored => "!",
+            StepResult::SkippedMissingSudo | StepResult::Skipped(_) => "-",
+        };
+        self.result_style(result).apply_to(icon).to_string()
+    }
+
+    fn result_label(&self, result: &StepResult) -> String {
+        let label = match result {
+            StepResult::Success => t!("OK"),
+            StepResult::Failure => t!("FAILED"),
+            StepResult::Ignored => t!("IGNORED"),
+            StepResult::SkippedMissingSudo | StepResult::Skipped(_) => t!("SKIPPED"),
+        };
+        self.result_style(result).apply_to(label).to_string()
     }
 
     /// Renders a step header, including the blank line before it and the final newline.
@@ -144,7 +198,7 @@ impl DisplayOptions {
 
     /// Renders the `simple` summary line of one step.
     pub fn summary_line(&self, entry: &ReportEntry) -> String {
-        let mut line = format!("{}: {}", entry.key, result_label(&entry.result));
+        let mut line = format!("{}: {}", entry.key, self.result_label(&entry.result));
         if let Some(detail) = result_detail(&entry.result) {
             line.push_str(&format!(": {detail}"));
         }
@@ -160,16 +214,16 @@ impl DisplayOptions {
         let key_width = report.iter().map(|e| measure_text_width(&e.key)).max().unwrap_or(0);
         let label_width = report
             .iter()
-            .map(|e| measure_text_width(&result_label(&e.result)))
+            .map(|e| measure_text_width(&self.result_label(&e.result)))
             .max()
             .unwrap_or(0);
 
         let mut table = String::new();
         for entry in report {
-            let label = result_label(&entry.result);
+            let label = self.result_label(&entry.result);
             let mut line = format!(
                 " {} {}{}  {}{}",
-                result_icon(&entry.result),
+                self.result_icon(&entry.result),
                 entry.key,
                 " ".repeat(key_width - measure_text_width(&entry.key)),
                 label,
@@ -200,7 +254,7 @@ impl DisplayOptions {
     fn summary_totals(&self, report: &[ReportEntry]) -> String {
         let mut totals: Vec<(String, usize)> = Vec::new();
         for entry in report {
-            let icon = result_icon(&entry.result);
+            let icon = self.result_icon(&entry.result);
             match totals.iter_mut().find(|(i, _)| *i == icon) {
                 Some((_, count)) => *count += 1,
                 None => totals.push((icon, 1)),
@@ -226,26 +280,8 @@ fn has_run(result: &StepResult) -> bool {
     }
 }
 
-fn result_icon(result: &StepResult) -> String {
-    match result {
-        StepResult::Success => style("✓").bold().green(),
-        StepResult::Failure => style("✗").bold().red(),
-        StepResult::Ignored => style("!").bold().yellow(),
-        StepResult::SkippedMissingSudo => style("-").bold().yellow(),
-        StepResult::Skipped(_) => style("-").bold().blue(),
-    }
-    .to_string()
-}
-
-fn result_label(result: &StepResult) -> String {
-    match result {
-        StepResult::Success => style(t!("OK")).bold().green(),
-        StepResult::Failure => style(t!("FAILED")).bold().red(),
-        StepResult::Ignored => style(t!("IGNORED")).bold().yellow(),
-        StepResult::SkippedMissingSudo => style(t!("SKIPPED")).bold().yellow(),
-        StepResult::Skipped(_) => style(t!("SKIPPED")).bold().blue(),
-    }
-    .to_string()
+fn message_style(color: Option<TextColor>, default: Color) -> Style {
+    Style::new().fg(color.map_or(default, Color::from)).bold()
 }
 
 fn result_detail(result: &StepResult) -> Option<String> {
@@ -336,6 +372,24 @@ mod tests {
         assert_eq!(strip_ansi_codes(&options.summary_line(&entry)), "cargo: OK\n");
         options.step_duration = true;
         assert_eq!(strip_ansi_codes(&options.summary_line(&entry)), "cargo: OK (1m 42s)\n");
+    }
+
+    #[test]
+    fn message_colors_replace_the_defaults() {
+        let bold = |color| Style::new().fg(color).bold();
+        let options = DisplayOptions::default();
+        assert_eq!(options.success_style(), bold(Color::Green));
+        assert_eq!(options.warning_style(), bold(Color::Yellow));
+        assert_eq!(options.error_style(), bold(Color::Red));
+        assert_eq!(options.info_style(), bold(Color::Blue));
+        assert_eq!(options.action_style(), bold(Color::Cyan));
+
+        let options = DisplayOptions {
+            warning_color: Some(TextColor::Magenta),
+            ..Default::default()
+        };
+        assert_eq!(options.result_style(&StepResult::Ignored), bold(Color::Magenta));
+        assert_eq!(options.result_style(&StepResult::Success), bold(Color::Green));
     }
 
     #[test]

@@ -125,6 +125,15 @@
 #   black, red, green, yellow, blue, magenta, cyan, white
 # accent_color = "cyan"
 
+# Colors of messages, prompts and results, for example if the defaults are hard
+# to read on a light background. The same values as for `accent_color` are allowed.
+# This does not change the output of the tools that Topgrade runs.
+# (defaults: "green", "yellow", "red", "blue")
+# success_color = "green"
+# warning_color = "magenta"
+# error_color = "red"
+# info_color = "blue"
+
 # Width of step titles: a number of columns, or "full" for the whole terminal
 # (default: 80)
 # width = "full"

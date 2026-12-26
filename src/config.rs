@@ -21,7 +21,7 @@ use serde::Deserialize;
 use strum::IntoEnumIterator;
 use tracing::{debug, error};
 
-use crate::display::{AccentColor, DisplayOptions, HeaderStyle, HeaderWidth, SummaryStyle};
+use crate::display::{DisplayOptions, HeaderStyle, HeaderWidth, SummaryStyle, TextColor};
 use crate::execution_context::RunType;
 use crate::step::{DEPRECATED_STEPS, Step};
 use crate::sudo::SudoKind;
@@ -436,7 +436,15 @@ pub struct Misc {
 pub struct Display {
     header_style: Option<HeaderStyle>,
 
-    accent_color: Option<AccentColor>,
+    accent_color: Option<TextColor>,
+
+    success_color: Option<TextColor>,
+
+    warning_color: Option<TextColor>,
+
+    error_color: Option<TextColor>,
+
+    info_color: Option<TextColor>,
 
     width: Option<HeaderWidth>,
 
@@ -2125,6 +2133,10 @@ impl Config {
         DisplayOptions {
             header_style: display.header_style.unwrap_or_default(),
             accent_color: display.accent_color,
+            success_color: display.success_color,
+            warning_color: display.warning_color,
+            error_color: display.error_color,
+            info_color: display.info_color,
             width: display.width.unwrap_or_default(),
             step_counter: display.step_counter.unwrap_or(false),
             step_duration: display.step_duration.unwrap_or(false),
@@ -2545,6 +2557,10 @@ last = ["cargo"]
 [display]
 header_style = "box"
 accent_color = "cyan"
+success_color = "blue"
+warning_color = "magenta"
+error_color = "yellow"
+info_color = "black"
 width = "full"
 step_counter = true
 step_duration = true
@@ -2553,7 +2569,11 @@ summary = "table"
         )
         .display_options();
         assert_eq!(options.header_style, HeaderStyle::Box);
-        assert_eq!(options.accent_color, Some(AccentColor::Cyan));
+        assert_eq!(options.accent_color, Some(TextColor::Cyan));
+        assert_eq!(options.success_color, Some(TextColor::Blue));
+        assert_eq!(options.warning_color, Some(TextColor::Magenta));
+        assert_eq!(options.error_color, Some(TextColor::Yellow));
+        assert_eq!(options.info_color, Some(TextColor::Black));
         assert_eq!(options.width, HeaderWidth::Full(crate::display::FullWidth::Full));
         assert!(options.step_counter);
         assert!(options.step_duration);

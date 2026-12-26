@@ -9,7 +9,7 @@ use color_eyre::Result;
 use color_eyre::eyre;
 use color_eyre::eyre::OptionExt;
 use color_eyre::eyre::WrapErr;
-use console::{Term, style};
+use console::Term;
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEventKind, read};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use jiff::ZonedDateTime;
@@ -229,7 +229,7 @@ impl Terminal {
         self.term
             .write_fmt(format_args!(
                 "{} {}",
-                style(format!("{}", t!("{key} failed:", key = key))).red().bold(),
+                self.display.error_style().apply_to(t!("{key} failed:", key = key)),
                 message
             ))
             .ok();
@@ -239,7 +239,7 @@ impl Terminal {
     fn print_warning<P: AsRef<str>>(&mut self, message: P) {
         let message = message.as_ref();
         self.term
-            .write_fmt(format_args!("{}\n", style(message).yellow().bold()))
+            .write_fmt(format_args!("{}\n", self.display.warning_style().apply_to(message)))
             .ok();
     }
 
@@ -247,7 +247,7 @@ impl Terminal {
     fn print_info<P: AsRef<str>>(&mut self, message: P) {
         let message = message.as_ref();
         self.term
-            .write_fmt(format_args!("{}\n", style(message).blue().bold()))
+            .write_fmt(format_args!("{}\n", self.display.info_style().apply_to(message)))
             .ok();
     }
 
@@ -264,7 +264,9 @@ impl Terminal {
         self.term
             .write_fmt(format_args!(
                 "{}",
-                style(format!("{question} {}", t!("(Y)es/(N)o"))).yellow().bold()
+                self.display
+                    .warning_style()
+                    .apply_to(format!("{question} {}", t!("(Y)es/(N)o")))
             ))
             .ok();
 
@@ -299,9 +301,10 @@ impl Terminal {
             Some(t!("Retry step {step_name}?", step_name = step_name)),
         );
 
-        let prompt_inner = style(format!("{}{}", self.prefix, t!("Retry? (y)es/(N)o/(s)hell/(q)uit")))
-            .yellow()
-            .bold();
+        let prompt_inner =
+            self.display
+                .warning_style()
+                .apply_to(format!("{}{}", self.prefix, t!("Retry? (y)es/(N)o/(s)hell/(q)uit")));
 
         let answer = loop {
             self.term.write_fmt(format_args!("\n{prompt_inner}")).ok();

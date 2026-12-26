@@ -5,7 +5,6 @@ use std::process::{Output, Stdio};
 
 use color_eyre::eyre::WrapErr;
 use color_eyre::eyre::{Result, eyre};
-use console::style;
 use futures::stream::{FuturesUnordered, StreamExt, iter};
 use glob::{MatchOptions, glob_with};
 use tokio::process::Command as AsyncCommand;
@@ -408,6 +407,7 @@ impl RepoStep {
 
     /// Try to pull a repo, or fetch it if `fetch_only` is enabled.
     async fn pull_or_fetch_repo<P: AsRef<Path>>(&self, ctx: &ExecutionContext<'_>, repo: P) -> Result<()> {
+        let display = ctx.config().display_options();
         let is_fetch_only = ctx.config().git_fetch_only();
 
         // When enabled and the repo is not on its default branch, fetch the
@@ -434,7 +434,11 @@ impl RepoStep {
 
         if ctx.config().verbose() {
             let action = if fetching { t!("Fetching") } else { t!("Pulling") };
-            println!("{} {}", style(action).cyan().bold(), repo.as_ref().display());
+            println!(
+                "{} {}",
+                display.action_style().apply_to(action),
+                repo.as_ref().display()
+            );
         }
 
         let mut command = AsyncCommand::new(&self.git);
@@ -465,7 +469,7 @@ impl RepoStep {
             let action = if fetching { t!("fetching") } else { t!("pulling") };
             println!(
                 "{} {} {}",
-                style(t!("Failed")).red().bold(),
+                display.error_style().apply_to(t!("Failed")),
                 action,
                 repo.as_ref().display()
             );
@@ -474,7 +478,11 @@ impl RepoStep {
 
             match (&before_revision, &after_revision) {
                 (Some(before), Some(after)) if before != after => {
-                    println!("{} {}", style(t!("Changed")).yellow().bold(), repo.as_ref().display());
+                    println!(
+                        "{} {}",
+                        display.warning_style().apply_to(t!("Changed")),
+                        repo.as_ref().display()
+                    );
 
                     ctx.execute(&self.git)
                         .always()
@@ -492,7 +500,11 @@ impl RepoStep {
                 }
                 _ => {
                     if ctx.config().verbose() {
-                        println!("{} {}", style(t!("Up-to-date")).green().bold(), repo.as_ref().display());
+                        println!(
+                            "{} {}",
+                            display.success_style().apply_to(t!("Up-to-date")),
+                            repo.as_ref().display()
+                        );
                     }
                 }
             }
@@ -507,6 +519,7 @@ impl RepoStep {
     /// This function will create an async runtime and do the real job so the
     /// function itself is not async.
     fn pull_or_fetch_repos(&self, ctx: &ExecutionContext) -> Result<()> {
+        let display = ctx.config().display_options();
         let is_fetch_only = ctx.config().git_fetch_only();
 
         if ctx.run_type().dry() {
@@ -535,7 +548,7 @@ impl RepoStep {
         if !ctx.config().verbose() {
             println!(
                 "\n{} {}\n",
-                style(t!("Only")).green().bold(),
+                display.success_style().apply_to(t!("Only")),
                 t!("updated repositories will be shown...")
             );
         }
@@ -547,7 +560,7 @@ impl RepoStep {
                 Some(false) => {
                     println!(
                         "{} {} {}",
-                        style(t!("Skipping")).yellow().bold(),
+                        display.warning_style().apply_to(t!("Skipping")),
                         repo.display(),
                         t!("because it has no remotes")
                     );
