@@ -67,6 +67,24 @@ Just run `topgrade`.
 
 See [`config.example.toml`](https://github.com/topgrade-rs/topgrade/blob/main/config.example.toml) for an example configuration file.
 
+### Display options
+
+![Boxed step titles, a system update and the summary table](doc/display_options.gif)
+
+By default, the output looks the same as before. The `[display]` section changes the step titles and the summary:
+
+```toml
+[display]
+header_style = "box"    # line, box or plain
+accent_color = "cyan"
+width = "full"          # or a number of columns
+step_counter = true     # number the steps
+step_duration = true    # show how long each step took
+summary = "table"       # simple or table
+```
+
+The colors in the package table of this recording come from an experimental patch for pacman, not from Topgrade.
+
 ## MSRV
 
 Find the current MSRV in `Cargo.toml` under `rust-version`. This MSRV will only be bumped in a major release.
