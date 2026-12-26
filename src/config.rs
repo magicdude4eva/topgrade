@@ -21,6 +21,7 @@ use serde::Deserialize;
 use strum::IntoEnumIterator;
 use tracing::{debug, error};
 
+use crate::display::{AccentColor, DisplayOptions, HeaderStyle, HeaderWidth, SummaryStyle};
 use crate::execution_context::RunType;
 use crate::step::{DEPRECATED_STEPS, Step};
 use crate::sudo::SudoKind;
@@ -430,6 +431,22 @@ pub struct Misc {
     nix_handler: Option<NixHandler>,
 }
 
+#[derive(Deserialize, Default, Debug, Merge)]
+#[serde(deny_unknown_fields)]
+pub struct Display {
+    header_style: Option<HeaderStyle>,
+
+    accent_color: Option<AccentColor>,
+
+    width: Option<HeaderWidth>,
+
+    step_counter: Option<bool>,
+
+    step_duration: Option<bool>,
+
+    summary: Option<SummaryStyle>,
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, ValueEnum, Default)]
 #[clap(rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
@@ -540,6 +557,9 @@ pub struct ConfigFile {
 
     #[merge(strategy = merge2::option::recursive)]
     misc: Option<Misc>,
+
+    #[merge(strategy = merge2::option::recursive)]
+    display: Option<Display>,
 
     #[merge(strategy = crate::utils::merge_strategies::indexmap_merge_opt)]
     pre_commands: Option<Commands>,
@@ -2097,6 +2117,21 @@ impl Config {
             .unwrap_or(true)
     }
 
+    /// How to show step headers and the summary
+    pub fn display_options(&self) -> DisplayOptions {
+        let Some(display) = &self.config_file.display else {
+            return DisplayOptions::default();
+        };
+        DisplayOptions {
+            header_style: display.header_style.unwrap_or_default(),
+            accent_color: display.accent_color,
+            width: display.width.unwrap_or_default(),
+            step_counter: display.step_counter.unwrap_or(false),
+            step_duration: display.step_duration.unwrap_or(false),
+            summary: display.summary.unwrap_or_default(),
+        }
+    }
+
     pub fn should_run_custom_command(&self, name: &str) -> bool {
         if self.opt.custom_commands.is_empty() {
             return true;
@@ -2490,5 +2525,47 @@ last = ["cargo"]
 "#,
         );
         assert!(config.steps().is_err());
+    }
+
+    #[test]
+    fn test_display_defaults_without_section() {
+        let options = config_from_toml("").display_options();
+        assert_eq!(options.header_style, HeaderStyle::Line);
+        assert_eq!(options.accent_color, None);
+        assert_eq!(options.width, HeaderWidth::Columns(80));
+        assert!(!options.step_counter);
+        assert!(!options.step_duration);
+        assert_eq!(options.summary, SummaryStyle::Simple);
+    }
+
+    #[test]
+    fn test_display_section() {
+        let options = config_from_toml(
+            r#"
+[display]
+header_style = "box"
+accent_color = "cyan"
+width = "full"
+step_counter = true
+step_duration = true
+summary = "table"
+"#,
+        )
+        .display_options();
+        assert_eq!(options.header_style, HeaderStyle::Box);
+        assert_eq!(options.accent_color, Some(AccentColor::Cyan));
+        assert_eq!(options.width, HeaderWidth::Full(crate::display::FullWidth::Full));
+        assert!(options.step_counter);
+        assert!(options.step_duration);
+        assert_eq!(options.summary, SummaryStyle::Table);
+
+        let options = config_from_toml("[display]\nwidth = 120").display_options();
+        assert_eq!(options.width, HeaderWidth::Columns(120));
+    }
+
+    #[test]
+    fn test_display_rejects_unknown_width() {
+        let error = toml::from_str::<ConfigFile>("[display]\nwidth = \"wide\"").unwrap_err();
+        assert!(error.to_string().contains("a number of columns or \"full\""), "{error}");
     }
 }

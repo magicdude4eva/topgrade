@@ -23,7 +23,7 @@ use tracing::debug;
 
 use self::config::{CommandLineArgs, Config};
 use self::error::StepFailed;
-use self::runner::StepResult;
+use self::runner::{ReportEntry, StepResult};
 use self::step::Step;
 use self::steps::{remote::*, *};
 use self::sudo::{Sudo, SudoCreateError, SudoKind};
@@ -34,6 +34,7 @@ mod breaking_changes;
 mod command;
 mod config;
 mod ctrlc;
+mod display;
 mod error;
 mod execution_context;
 mod executor;
@@ -174,6 +175,7 @@ fn run() -> Result<()> {
     update_tracing(&reload_handle, &config.tracing_filter_directives())?;
     set_title(config.set_title());
     display_time(config.display_time());
+    set_display_options(config.display_options());
     set_desktop_notifications(config.notify_each_step());
     set_wsl_use_windows_path(config.wsl_use_windows_path())?;
 
@@ -297,19 +299,20 @@ fn run() -> Result<()> {
 
     let report = runner.report();
     if !report.is_empty() {
+        stop_counting_headers();
         print_separator(t!("Summary"));
 
         let mut skipped_missing_sudo = false;
 
-        for (key, result) in report {
+        for ReportEntry { result, .. } in report {
             if !failed && result.failed() {
                 failed = true;
             }
             if let StepResult::SkippedMissingSudo = result {
                 skipped_missing_sudo = true;
             }
-            print_result(key, result);
         }
+        print_report(report);
 
         if skipped_missing_sudo {
             print_warning(t!(

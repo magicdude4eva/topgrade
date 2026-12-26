@@ -3,13 +3,16 @@ use rust_i18n::t;
 use std::borrow::Cow;
 use std::fmt::Debug;
 use std::io;
+use std::time::{Duration, Instant};
 use tracing::debug;
 
 use crate::ctrlc;
 use crate::error::{DryRun, MissingSudo, SkipStep};
 use crate::execution_context::ExecutionContext;
 use crate::step::Step;
-use crate::terminal::{ShouldRetry, Status, print_error, print_warning, report_status, should_retry};
+use crate::terminal::{
+    ShouldRetry, Status, count_next_header, print_error, print_warning, report_status, should_retry,
+};
 
 pub enum StepResult {
     Success,
@@ -36,7 +39,14 @@ enum RetryDecision {
     Continue(StepResult),
 }
 
-type Report<'a> = Vec<(Cow<'a, str>, StepResult)>;
+pub struct ReportEntry<'a> {
+    pub key: Cow<'a, str>,
+    pub result: StepResult,
+    /// How long the step took, including retries and waiting for the user.
+    pub duration: Duration,
+}
+
+type Report<'a> = Vec<ReportEntry<'a>>;
 
 pub struct Runner<'a> {
     ctx: &'a ExecutionContext<'a>,
@@ -69,9 +79,13 @@ impl<'a> Runner<'a> {
         }
     }
 
-    fn push_result(&mut self, key: Cow<'a, str>, result: StepResult) {
-        debug_assert!(!self.report.iter().any(|(k, _)| k == &key), "{key} already reported");
-        self.report.push((key, result));
+    fn push_result(&mut self, key: Cow<'a, str>, result: StepResult, start: Instant) {
+        debug_assert!(!self.report.iter().any(|e| e.key == key), "{key} already reported");
+        self.report.push(ReportEntry {
+            key,
+            result,
+            duration: start.elapsed(),
+        });
     }
 
     pub fn execute<K, F>(&mut self, step: Step, key: K, func: F) -> Result<()>
@@ -86,6 +100,9 @@ impl<'a> Runner<'a> {
         let key: Cow<'a, str> = key.into();
         debug!("Step {:?}", key);
         report_status(Status::Working, Some(t!("Running step {step_name}", step_name = key)));
+
+        count_next_header();
+        let start = Instant::now();
 
         // alter the `func` to put it in a span
         let func = || {
@@ -103,18 +120,18 @@ impl<'a> Runner<'a> {
         loop {
             match func() {
                 Ok(()) => {
-                    self.push_result(key, StepResult::Success);
+                    self.push_result(key, StepResult::Success, start);
                     break;
                 }
                 Err(e) if e.downcast_ref::<DryRun>().is_some() => break,
                 Err(e) if e.downcast_ref::<MissingSudo>().is_some() => {
                     print_warning(t!("Skipping step, sudo is required"));
-                    self.push_result(key, StepResult::SkippedMissingSudo);
+                    self.push_result(key, StepResult::SkippedMissingSudo, start);
                     break;
                 }
                 Err(e) if e.downcast_ref::<SkipStep>().is_some() => {
                     if self.ctx.config().verbose() || self.ctx.config().show_skipped() {
-                        self.push_result(key, StepResult::Skipped(e.to_string()));
+                        self.push_result(key, StepResult::Skipped(e.to_string()), start);
                     }
                     break;
                 }
@@ -150,12 +167,12 @@ impl<'a> Runner<'a> {
                                 continue;
                             }
                             RetryDecision::Quit => {
-                                self.push_result(key, StepResult::Failure);
+                                self.push_result(key, StepResult::Failure, start);
                                 return Err(io::Error::from(io::ErrorKind::Interrupted))
                                     .wrap_err("Quit from user input");
                             }
                             RetryDecision::Continue(result) => {
-                                self.push_result(key, result);
+                                self.push_result(key, result, start);
                                 break;
                             }
                         }
@@ -167,6 +184,7 @@ impl<'a> Runner<'a> {
                             } else {
                                 StepResult::Failure
                             },
+                            start,
                         );
                         break;
                     }

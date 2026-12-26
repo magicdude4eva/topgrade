@@ -1,4 +1,3 @@
-use std::cmp::{max, min};
 use std::env;
 use std::io::{self, Write};
 use std::path::PathBuf;
@@ -10,7 +9,7 @@ use color_eyre::Result;
 use color_eyre::eyre;
 use color_eyre::eyre::OptionExt;
 use color_eyre::eyre::WrapErr;
-use console::{Term, measure_text_width, style};
+use console::{Term, style};
 use crossterm::event::{DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEventKind, read};
 use crossterm::terminal::{disable_raw_mode, enable_raw_mode};
 use jiff::ZonedDateTime;
@@ -20,7 +19,8 @@ use tracing::{debug, error};
 
 use crate::OLD_CWD;
 use crate::command::CommandExt;
-use crate::runner::StepResult;
+use crate::display::{DisplayOptions, SummaryStyle};
+use crate::runner::ReportEntry;
 #[cfg(unix)]
 use crate::utils::which;
 #[cfg(windows)]
@@ -59,6 +59,10 @@ struct Terminal {
     desktop_notification: bool,
     progress: Option<u8>,
     working_msg: Option<String>,
+    display: DisplayOptions,
+    /// The number of the current step, if its header is numbered.
+    step_number: Option<usize>,
+    count_next_header: bool,
 }
 
 pub enum Status {
@@ -115,6 +119,9 @@ impl Terminal {
             desktop_notification: false,
             progress: None,
             working_msg: None,
+            display: DisplayOptions::default(),
+            step_number: None,
+            count_next_header: false,
         }
     }
 
@@ -168,26 +175,21 @@ impl Terminal {
             String::from(message.as_ref())
         };
 
+        // Counted here and not per step, as most steps skip themselves before printing a header
+        if self.count_next_header {
+            self.count_next_header = false;
+            self.step_number = Some(self.step_number.unwrap_or(0) + 1);
+        }
+        let message = match self.step_number {
+            Some(number) if self.display.step_counter => format!("[{number}] {message}"),
+            _ => message,
+        };
+
         match self.width {
             Some(width) => {
-                self.term
-                    .write_fmt(format_args!(
-                        "{}\n",
-                        style(format_args!(
-                            "\n── {} {:─^border$}",
-                            message,
-                            "",
-                            border = max(
-                                2,
-                                min(80, width as usize)
-                                    .checked_sub(4)
-                                    .and_then(|e| e.checked_sub(measure_text_width(&message)))
-                                    .unwrap_or(0)
-                            )
-                        ))
-                        .bold()
-                    ))
-                    .ok();
+                // The terminal may have been resized since Topgrade started
+                let width = self.term.size_checked().map_or(width, |(_, width)| width);
+                self.term.write_str(&self.display.header(&message, width)).ok();
             }
             None => {
                 self.term.write_fmt(format_args!("―― {message} ――\n")).ok();
@@ -249,26 +251,12 @@ impl Terminal {
             .ok();
     }
 
-    fn print_result<P: AsRef<str>>(&mut self, key: P, result: &StepResult) {
-        let key = key.as_ref();
-
-        self.term
-            .write_fmt(format_args!(
-                "{}: {}\n",
-                key,
-                match result {
-                    StepResult::Success => format!("{}", style(t!("OK")).bold().green()),
-                    StepResult::Failure => format!("{}", style(t!("FAILED")).bold().red()),
-                    StepResult::Ignored => format!("{}", style(t!("IGNORED")).bold().yellow()),
-                    StepResult::SkippedMissingSudo => format!(
-                        "{}: {}",
-                        style(t!("SKIPPED")).bold().yellow(),
-                        t!("Could not find sudo")
-                    ),
-                    StepResult::Skipped(reason) => format!("{}: {}", style(t!("SKIPPED")).bold().blue(), reason),
-                }
-            ))
-            .ok();
+    fn print_report(&mut self, report: &[ReportEntry]) {
+        let report = match self.display.summary {
+            SummaryStyle::Simple => report.iter().map(|entry| self.display.summary_line(entry)).collect(),
+            SummaryStyle::Table => self.display.summary_table(report),
+        };
+        self.term.write_str(&report).ok();
     }
 
     #[allow(dead_code)]
@@ -410,8 +398,24 @@ pub fn print_info<P: AsRef<str>>(message: P) {
     TERMINAL.lock().unwrap().print_info(message);
 }
 
-pub fn print_result<P: AsRef<str>>(key: P, result: &StepResult) {
-    TERMINAL.lock().unwrap().print_result(key, result);
+pub fn print_report(report: &[ReportEntry]) {
+    TERMINAL.lock().unwrap().print_report(report);
+}
+
+/// Give the next header a new number, if steps are numbered.
+pub fn count_next_header() {
+    TERMINAL.lock().unwrap().count_next_header = true;
+}
+
+/// Stop numbering headers, for headers that don't belong to a step.
+pub fn stop_counting_headers() {
+    let mut terminal = TERMINAL.lock().unwrap();
+    terminal.count_next_header = false;
+    terminal.step_number = None;
+}
+
+pub fn set_display_options(options: DisplayOptions) {
+    TERMINAL.lock().unwrap().display = options;
 }
 
 /// Tells whether the terminal is dumb.

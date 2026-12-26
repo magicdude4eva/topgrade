@@ -112,6 +112,37 @@
 # nix_handler = "autodetect"
 
 
+# How Topgrade shows step titles and the summary.
+# This does not change the output of the commands that Topgrade runs.
+[display]
+# How to show step titles (default: "line")
+# Allowed values:
+#   line, box, plain
+# header_style = "box"
+
+# Color of step titles (no default value, uses the terminal's text color)
+# Allowed values:
+#   black, red, green, yellow, blue, magenta, cyan, white
+# accent_color = "cyan"
+
+# Width of step titles: a number of columns, or "full" for the whole terminal
+# (default: 80)
+# width = "full"
+
+# Number the steps in their titles (default: false)
+# There is no total, as Topgrade only finds out which steps apply while running
+# step_counter = true
+
+# Show how long each step took in the summary (default: false)
+# This includes time spent waiting for your input
+# step_duration = true
+
+# How to show the summary (default: "simple")
+# Allowed values:
+#   simple, table
+# summary = "table"
+
+
 # Commands to run before anything
 [pre_commands]
 # "Emacs Snapshot" = "rm -rf ~/.emacs.d/elpa.bak && cp -rl ~/.emacs.d/elpa ~/.emacs.d/elpa.bak"
